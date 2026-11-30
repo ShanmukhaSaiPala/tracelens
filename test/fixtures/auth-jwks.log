@@ -1,0 +1,2 @@
+{"timestamp":"2026-01-01T00:00:00Z","service":"auth","level":"error","message":"JWKS fetch failed"}
+{"timestamp":"2026-01-01T00:00:01Z","service":"auth","level":"error","message":"JWT validation failed"}

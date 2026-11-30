@@ -1,0 +1,7 @@
+2026-01-01T00:00:00Z ERROR db timeout 1
+2026-01-01T00:00:02Z ERROR db timeout 2
+2026-01-01T00:00:02Z ERROR db timeout 3
+2026-01-01T00:00:02Z ERROR db timeout 4
+2026-01-01T00:00:03Z ERROR api unavailable
+2026-01-01T00:00:03Z ERROR api unavailable
+2026-01-01T00:00:03Z ERROR api unavailable
