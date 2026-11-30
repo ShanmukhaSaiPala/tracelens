@@ -15,6 +15,7 @@ function analyze(input, redact) {
 }
 self.onmessage = ({ data }) => {
   try {
+    if (typeof data.input !== 'string' || data.input.length > 10 * 1024 * 1024 || (data.baseline != null && (typeof data.baseline !== 'string' || data.baseline.length > 10 * 1024 * 1024))) throw new Error('Input exceeds the 10 MiB character limit.');
     const report = analyze(data.input, data.redact);
     const diff = data.baseline == null ? null : diffIncidents(analyze(data.baseline, data.redact).clusters, report.clusters);
     self.postMessage({ report, markdown: exportMarkdown(report), diff: diff ? exportDiff(diff) : '' });

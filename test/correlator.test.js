@@ -23,3 +23,9 @@ test('compares rates and represents new templates without a finite ratio', () =>
   assert.equal(diff.spikingTemplates[0].rateRatio, 4);
   assert.equal(diff.newTemplates[0].rateRatio, null);
 });
+test('uses all previous buckets for a later rate spike', () => {
+  const clusters = [{ templateId: 'a', template: 'error', level: 'ERROR', eventTimestamps: [0, 1000, 2000, 3000, 3000, 3000, 3000] }];
+  const result = correlateIncident(clusters, { bucketMs: 1000 });
+  assert.equal(result.triggerCandidates[0].timestampMs, 3000);
+  assert.equal(result.triggerCandidates[0].baselineMean, 1);
+});

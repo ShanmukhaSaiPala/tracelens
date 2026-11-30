@@ -13,16 +13,18 @@ export function correlateIncident(clusters, options = {}) {
   for (const cluster of clusters) {
     const buckets = Array(count).fill(0);
     for (const time of cluster.eventTimestamps || []) if (Number.isFinite(time)) { const i = Math.floor((time - origin) / bucketMs); buckets[i]++; timeline[i].count++; }
+    let sum = buckets[0], sumSquares = buckets[0] ** 2;
     for (let i = 1; i < count; i++) {
-      const prior = buckets.slice(0, i);
-      const mean = prior.reduce((a, b) => a + b, 0) / i;
-      const variance = prior.reduce((a, b) => a + (b - mean) ** 2, 0) / i;
+      const mean = sum / i;
+      const variance = Math.max(0, sumSquares / i - mean ** 2);
       const z = variance ? (buckets[i] - mean) / Math.sqrt(variance) : null;
       const ratio = mean ? buckets[i] / mean : null;
       if (buckets[i] >= (options.minSpikeCount ?? 2) && ((z !== null && z >= (options.zThreshold ?? 2)) || (mean === 0 && buckets[i] > 0) || (ratio !== null && ratio >= (options.rateThreshold ?? 3)))) {
         spikes.push({ templateId: cluster.templateId, template: cluster.template, level: cluster.level, timestampMs: timeline[i].timestampMs, count: buckets[i], baselineMean: mean, zScore: z, rateRatio: ratio });
         break;
       }
+      sum += buckets[i];
+      sumSquares += buckets[i] ** 2;
     }
   }
   spikes.sort((a, b) => a.timestampMs - b.timestampMs || String(a.templateId).localeCompare(String(b.templateId)));

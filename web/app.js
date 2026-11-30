@@ -29,7 +29,7 @@ worker.onmessage = ({ data }) => {
 worker.onerror = () => { $('status').textContent = 'Could not start the analysis worker. Check that the site includes src/core.'; };
 $('analyze').onclick = () => run(); $('diff').onclick = () => run(true);
 document.querySelectorAll('[data-pack]').forEach(button => button.onclick = () => { $('input').value = packs[button.dataset.pack]; run(); });
-async function loadFile(file) { if (file) { $('input').value = await file.text(); run(); } }
+async function loadFile(file) { if (!file) return; if (file.size > 10 * 1024 * 1024) { $('status').textContent = 'File exceeds the 10 MiB limit.'; return; } try { $('input').value = await file.text(); run(); } catch { $('status').textContent = 'Could not read the file.'; } }
 $('file').onchange = event => loadFile(event.target.files[0]);
 for (const type of ['dragover', 'drop']) $('drop').addEventListener(type, event => { event.preventDefault(); if (type === 'drop') loadFile(event.dataTransfer.files[0]); });
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('report').textContent); $('status').textContent = 'Markdown copied.'; } catch { $('status').textContent = 'Clipboard unavailable; select and copy the report.'; } };
