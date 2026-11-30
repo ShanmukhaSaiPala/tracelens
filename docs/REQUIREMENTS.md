@@ -21,3 +21,11 @@ During production outages or CI failures, engineers inspect heterogeneous log du
 - Zero runtime npm dependencies in `src/core/`.
 - Process 100,000 log lines in < 1.5s with bounded memory.
 - Linear-time regexes only (ReDoS-safe) and strict per-line length caps.
+
+## Acceptance boundaries
+- Parse malformed or unrecognized lines as generic events without silently losing them; explicitly report missing or ambiguous timestamps. Group stack continuations with their parent, including across input chunks.
+- Keep ingestion incremental and cap line, event, cluster, and sample sizes; report truncation. The 100,000-line target is a benchmark goal, not a measured result.
+- Compare event rates over explicit, comparable baseline and incident windows. A new template has no finite baseline multiplier; represent that case explicitly. Ties must resolve deterministically.
+- Trigger and blast-radius labels describe temporal correlation, not proof of causation. Preserve timestamps, bucket settings, and scoring evidence in reports.
+- Apply redaction before retaining or exporting samples when enabled, including stack traces and metadata; never promise complete secret detection. Browser processing stays local unless the user explicitly exports results.
+- CLI and browser must use the same core and produce equivalent normalized analysis for the same input and options. Tests use synthetic fixtures only.

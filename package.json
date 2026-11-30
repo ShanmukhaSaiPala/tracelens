@@ -12,7 +12,7 @@
     "serve": "node bin/tracelens.js serve"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "keywords": [
     "logs",

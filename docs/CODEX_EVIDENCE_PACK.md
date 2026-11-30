@@ -2,6 +2,15 @@
 
 Submitted for the **Build with Codex: One-Month Challenge** (Workshop Date: `2026-11-21`).
 
+## Actual session record (2026-11-30)
+
+| Stage | Capability used | Model | Reasoning effort | Evidence |
+|---|---|---|---|---|
+| 1 Understand | Codex workspace inspection and requirements analysis | GPT-6.1-terra | Not exposed in this session | `docs/REQUIREMENTS.md`, `AGENTS.md` |
+| 2 Plan | Codex architecture and contract planning | GPT-6.1-terra | Not exposed in this session | `docs/ARCHITECTURE.md`, `package.json` |
+
+The matrix below records planned capabilities and effort, not proof of execution. Future stages must record actual model and effort when known; do not infer unavailable values.
+
 ## Model & Reasoning-Effort Discipline Matrix
 
 | Stage | Status | Codex Capability | Model & Reasoning Effort | Rationale | Artifacts / Commits |
