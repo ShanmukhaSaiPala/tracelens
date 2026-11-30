@@ -5,9 +5,16 @@ const packs = {
   nginx: '192.0.2.10 - - [01/Jan/2026:00:00:01 +0000] "GET /health HTTP/1.1" 503 12\n192.0.2.11 - - [01/Jan/2026:00:00:02 +0000] "GET /health HTTP/1.1" 503 12',
   auth: '{"timestamp":"2026-01-01T00:00:00Z","service":"auth","level":"error","message":"JWKS fetch failed"}\n{"timestamp":"2026-01-01T00:00:01Z","service":"auth","level":"error","message":"JWT validation failed"}'
 };
+const MAX_INPUT_CHARS = 10 * 1024 * 1024;
 function run(withBaseline = false) {
+  const input = $('input').value;
+  const baseline = withBaseline ? $('baseline').value : null;
+  if (input.length > MAX_INPUT_CHARS || (baseline != null && baseline.length > MAX_INPUT_CHARS)) {
+    $('status').textContent = 'Input exceeds the 10 MiB character limit.';
+    return;
+  }
   $('status').textContent = 'Analyzing locally…';
-  worker.postMessage({ input: $('input').value, baseline: withBaseline ? $('baseline').value : null, redact: $('redact').checked });
+  worker.postMessage({ input, baseline, redact: $('redact').checked });
 }
 function renderSpikes(id, spikes) { $(id).textContent = spikes.length ? spikes.map(s => `${s.template} · ${new Date(s.timestampMs).toISOString()} · ${s.count} events`).join('\n') : 'None detected'; }
 worker.onmessage = ({ data }) => {
