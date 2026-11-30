@@ -16,6 +16,13 @@ Submitted for the **Build with Codex: One-Month Challenge** (Workshop Date: `202
 | 3 Exporter and CLI (initial) | Codex implementation and synthetic CLI tests | GPT-6.1-terra | Not exposed in this session | `src/core/exporter.mjs`, `bin/tracelens.js`, `test/cli.test.js`; 16 tests passed |
 | 3 Web workbench (initial) | Codex implementation and local browser check | GPT-6.1-terra | Not exposed in this session | `web/`; database cascade pack produced a trigger, blast radius and report locally; Pages deployment not verified |
 | 4 Verification (partial) | Codex synthetic integration and benchmark execution | GPT-6.1-terra | Not exposed in this session | `npm test`: 18 passed; `npm run bench`: 100,000 synthetic mixed lines in 255 ms, RSS increase 122,372,096 bytes on this machine; Pages verification pending |
+| 5 Review (partial) | Codex code review and targeted hardening | GPT-6.1-terra | Not exposed; requested high cannot be independently verified | `9fb6880`: incremental correlation and browser input caps; 19 tests passed. No `codex exec review` was run. |
+| 8 Automate (local implementation) | Codex workflow and composite action authoring; consulted GitHub documentation | GPT-6.1-terra | Not exposed in this session | `321a4f3`; remote Actions, Pages and `v1` tag not verified. |
+| 6 Document | Codex README and evidence updates | GPT-6.1-terra | Not exposed in this session | README and this evidence pack; see commit containing this row. |
+
+Recorded prior commits: initialization `4be5b5b`, planning `5bd35c0`, parser `3876708`, parser/redactor `514843d`, clustering `68f5ad1`, correlation `daa675b`, CLI/export `32eb629` and `fe703bc`, server tests `da0148d`, web `02950a3`, benchmark `45f543f`, and browser evidence `2f53387`. The model and effort of the initialization commit are not established by this record. The current documentation commit identifies itself through `git log`; a commit cannot embed its own final hash.
+
+Review limitations: no independent high-effort review was executed; secret masking is best effort, and high-cardinality workloads, untrusted Markdown output and hosted Action/Pages behavior need further assessment. The local 100,000-line benchmark is a narrow synthetic workload, not a production performance claim.
 
 The matrix below records planned capabilities and effort, not proof of execution. Future stages must record actual model and effort when known; do not infer unavailable values.
 
