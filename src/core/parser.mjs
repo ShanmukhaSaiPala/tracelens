@@ -10,7 +10,7 @@ export function createParser(options = {}) {
   const maxLine = options.maxLineLength ?? 16384;
   const maxEvent = options.maxEventLength ?? 65536;
   const maxEvents = options.maxEvents ?? 100000;
-  let pending = '', current = null, nextId = 1, dropped = 0, truncations = 0;
+  let pending = '', oversized = false, current = null, nextId = 1, dropped = 0, truncations = 0;
   const events = [];
   function emit() {
     if (!current) return;
@@ -58,13 +58,21 @@ export function createParser(options = {}) {
   }
   return {
     write(chunk) {
-      pending += String(chunk);
-      let index;
-      while ((index = pending.indexOf('\n')) !== -1) {
-        line(pending.slice(0, index).replace(/\r$/, '')); pending = pending.slice(index + 1);
+      const input = String(chunk);
+      let start = 0;
+      while (start < input.length) {
+        const end = input.indexOf('\n', start);
+        const stop = end === -1 ? input.length : end;
+        const available = maxLine - pending.length;
+        if (stop - start > available) oversized = true;
+        if (available > 0) pending += input.slice(start, Math.min(stop, start + available));
+        if (end === -1) break;
+        if (oversized) truncations++;
+        line(pending.replace(/\r$/, '')); pending = ''; oversized = false;
+        start = end + 1;
       }
     },
-    finish() { if (pending) line(pending.replace(/\r$/, '')); pending = ''; emit(); return { events, dropped, truncations }; }
+    finish() { if (oversized) truncations++; if (pending) line(pending.replace(/\r$/, '')); pending = ''; oversized = false; emit(); return { events, dropped, truncations }; }
   };
 }
 

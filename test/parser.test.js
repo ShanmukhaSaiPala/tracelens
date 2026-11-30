@@ -9,6 +9,14 @@ test('parses structured and unrecognized records without dropping malformed JSON
   assert.equal(events[1].format, 'generic');
 });
 
+test('caps a line across chunks and continues after its newline', () => {
+  const parser = createParser({ maxLineLength: 5 });
+  parser.write('abc'); parser.write('defgh'); parser.write('ijk\nnext\n');
+  const result = parser.finish();
+  assert.equal(result.truncations, 1);
+  assert.deepEqual(result.events.map(e => e.raw), ['abcde', 'next']);
+});
+
 test('groups continuations across chunks and records syslog ambiguity', () => {
   const parser = createParser();
   parser.write('Jan  1 00:00:00 host service failed\n  at ex');
