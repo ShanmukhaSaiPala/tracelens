@@ -1,0 +1,16 @@
+name: TraceLens incident report
+description: Analyze a CI log and append a redacted Markdown report to the step summary.
+inputs:
+  log-file:
+    description: Path to a log file in the calling workspace
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Generate incident report
+      shell: bash
+      env:
+        TRACELENS_LOG: ${{ inputs.log-file }}
+        TRACELENS_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        node "$TRACELENS_ACTION_PATH/bin/tracelens.js" analyze "$TRACELENS_LOG" --redact --out md >> "$GITHUB_STEP_SUMMARY"
