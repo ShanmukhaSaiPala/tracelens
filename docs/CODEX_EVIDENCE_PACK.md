@@ -14,6 +14,7 @@ Submitted for the **Build with Codex: One-Month Challenge** (Workshop Date: `202
 | 3–4 Clusterer | Codex implementation and synthetic unit tests | GPT-6.1-terra | Not exposed in this session | `src/core/clusterer.mjs`, `test/clusterer.test.js` |
 | 3–4 Correlator | Codex implementation and synthetic unit tests | GPT-6.1-terra | Not exposed in this session | `src/core/correlator.mjs`, `test/correlator.test.js` |
 | 3 Exporter and CLI (initial) | Codex implementation and synthetic CLI tests | GPT-6.1-terra | Not exposed in this session | `src/core/exporter.mjs`, `bin/tracelens.js`, `test/cli.test.js`; 16 tests passed |
+| 3 Web workbench (initial) | Codex implementation, syntax and regression checks | GPT-6.1-terra | Not exposed in this session | `web/`; browser and Pages deployment not yet verified |
 
 The matrix below records planned capabilities and effort, not proof of execution. Future stages must record actual model and effort when known; do not infer unavailable values.
 
