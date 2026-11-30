@@ -11,6 +11,7 @@ Submitted for the **Build with Codex: One-Month Challenge** (Workshop Date: `202
 | 3 Build (partial) | Codex implementation of parser | GPT-6.1-terra | Not exposed in this session | `src/core/parser.mjs` |
 | 4 Test (partial) | Codex synthetic parser tests | GPT-6.1-terra | Not exposed in this session | `test/parser.test.js`; focused tests passed |
 | 3–4 Parser and redactor (partial) | Codex implementation and synthetic unit tests | GPT-6.1-terra | Not exposed in this session | `src/core/parser.mjs`, `src/core/redactor.mjs`, corresponding tests |
+| 3–4 Clusterer | Codex implementation and synthetic unit tests | GPT-6.1-terra | Not exposed in this session | `src/core/clusterer.mjs`, `test/clusterer.test.js` |
 
 The matrix below records planned capabilities and effort, not proof of execution. Future stages must record actual model and effort when known; do not infer unavailable values.
 
