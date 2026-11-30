@@ -1,0 +1,27 @@
+{
+  "name": "tracelens",
+  "version": "0.1.0",
+  "description": "Local-first Incident Log Clustering & Root-Cause Timeline Engine (CLI, GitHub Action & Browser Workbench)",
+  "type": "module",
+  "bin": {
+    "tracelens": "./bin/tracelens.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "bench": "node test/benchmark.js",
+    "serve": "node bin/tracelens.js serve"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "logs",
+    "incident-response",
+    "root-cause-analysis",
+    "clustering",
+    "sre",
+    "cli"
+  ],
+  "author": "Shanmukha Sai Pala",
+  "license": "MIT"
+}
