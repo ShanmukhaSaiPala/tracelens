@@ -1,29 +1,75 @@
-/**
- * Streaming/chunked multi-format log parser (NDJSON, Nginx, Syslog, Generic + stack traces).
- * Zero external dependencies; safe for Node.js and Browser Web Workers.
- */
-
-export function detectFormat(sampleLine) {
-  const trimmed = String(sampleLine ?? '').trim();
-  if (!trimmed) return 'generic';
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) return 'ndjson';
+export function detectFormat(line) {
+  const s = String(line ?? '').trim();
+  if (s.startsWith('{') && s.endsWith('}')) return 'ndjson';
+  if (/^\S+ \S+ \S+ \[\d{2}\/[A-Za-z]{3}\//.test(s)) return 'nginx';
+  if (/^(?:<\d{1,3}>)?[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} /.test(s)) return 'syslog';
   return 'generic';
 }
 
-export function parseLogs(text, _options = {}) {
-  // Stage 3 (Build): implement full multi-format + multi-line stack trace accumulation
-  if (!text) return [];
-  return String(text)
-    .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0)
-    .map((raw, idx) => ({
-      id: idx + 1,
-      timestampMs: null,
-      level: 'INFO',
-      service: 'unknown',
-      format: detectFormat(raw),
-      message: raw,
-      stackLines: [],
-      raw,
-    }));
+export function createParser(options = {}) {
+  const maxLine = options.maxLineLength ?? 16384;
+  const maxEvent = options.maxEventLength ?? 65536;
+  const maxEvents = options.maxEvents ?? 100000;
+  let pending = '', current = null, nextId = 1, dropped = 0, truncations = 0;
+  const events = [];
+  function emit() {
+    if (!current) return;
+    if (events.length < maxEvents) events.push(current); else dropped++;
+    current = null;
+  }
+  function line(raw) {
+    if (!raw.trim()) return;
+    if (raw.length > maxLine) { raw = raw.slice(0, maxLine); truncations++; }
+    if (current && (/^\s/.test(raw) || /^(?:Caused by:|Traceback |[\w.$]+(?:Exception|Error):)/.test(raw))) {
+      if (current.raw.length + raw.length + 1 <= maxEvent) {
+        current.stackLines.push(raw); current.raw += '\n' + raw;
+      } else truncations++;
+      return;
+    }
+    emit();
+    let format = detectFormat(raw), message = raw, timestamp = null, level = 'INFO', service = 'unknown', timestampStatus = 'missing';
+    if (format === 'ndjson') {
+      try {
+        const obj = JSON.parse(raw);
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object');
+        message = String(obj.message ?? obj.msg ?? raw);
+        level = String(obj.level ?? obj.severity ?? level).toUpperCase();
+        service = String(obj.service ?? obj.host ?? service);
+        timestamp = obj.timestamp ?? obj.time ?? obj['@timestamp'] ?? null;
+      } catch { format = 'generic'; }
+    } else if (format === 'nginx') {
+      const match = raw.match(/\[(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}:\d{2}:\d{2}) ([+-]\d{4})\]/);
+      if (match) timestamp = `${match[2]} ${match[1]} ${match[3]} ${match[4]} GMT${match[5]}`;
+    } else if (format === 'syslog') {
+      timestampStatus = 'ambiguous';
+      const match = raw.match(/^(?:<\d{1,3}>)?[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} (\S+) (.*)$/);
+      if (match) { service = match[1]; message = match[2]; }
+    } else {
+      const match = raw.match(/^(\d{4}-\d{2}-\d{2}[T ][^ ]+)\s+(.*)$/);
+      if (match) { timestamp = match[1]; message = match[2]; }
+    }
+    if (timestamp != null) {
+      const parsed = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp);
+      if (Number.isFinite(parsed)) { timestamp = parsed; timestampStatus = 'valid'; } else { timestamp = null; timestampStatus = 'invalid'; }
+    }
+    const severity = message.match(/\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\b/i);
+    if (severity && format !== 'ndjson') level = severity[1].toUpperCase();
+    current = { id: nextId++, timestampMs: timestamp, timestampStatus, level, service, format, message, stackLines: [], raw };
+  }
+  return {
+    write(chunk) {
+      pending += String(chunk);
+      let index;
+      while ((index = pending.indexOf('\n')) !== -1) {
+        line(pending.slice(0, index).replace(/\r$/, '')); pending = pending.slice(index + 1);
+      }
+    },
+    finish() { if (pending) line(pending.replace(/\r$/, '')); pending = ''; emit(); return { events, dropped, truncations }; }
+  };
+}
+
+export function parseLogs(text, options = {}) {
+  const parser = createParser(options);
+  parser.write(text ?? '');
+  return parser.finish().events;
 }
