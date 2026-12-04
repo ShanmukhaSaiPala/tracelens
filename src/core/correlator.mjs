@@ -15,7 +15,13 @@ function getHttpStatusClass(httpStatus) {
 
 function getClusterTimestamps(cluster) {
   if (cluster.timestampBuckets instanceof Map) {
-    return { isBucketed: true, buckets: cluster.timestampBuckets };
+    return { isBucketed: true, buckets: cluster.timestampBuckets.entries() };
+  }
+  if (cluster.timestampBuckets && typeof cluster.timestampBuckets === 'object' && !Array.isArray(cluster.timestampBuckets)) {
+    return {
+      isBucketed: true,
+      buckets: Object.entries(cluster.timestampBuckets).map(([k, v]) => [Number(k), v]),
+    };
   }
   return { isBucketed: false, timestamps: cluster.eventTimestamps || [] };
 }
@@ -32,7 +38,7 @@ function inferSpanFromClusters(clusters, minPositiveDeltaMsOption = null) {
 
     const tsInfo = getClusterTimestamps(c);
     if (tsInfo.isBucketed) {
-      for (const sec of tsInfo.buckets.keys()) {
+      for (const [sec] of tsInfo.buckets) {
         const ms = sec * 1000;
         minTs = Math.min(minTs, ms);
         maxTs = Math.max(maxTs, ms);

@@ -250,6 +250,10 @@ export function createClusterer(options = {}) {
     for (const group of groups) {
       delete group.tokens;
       delete group.seq;
+      if (group.timestampBuckets instanceof Map) {
+        const sorted = [...group.timestampBuckets.entries()].sort((a, b) => a[0] - b[0]);
+        group.timestampBuckets = Object.fromEntries(sorted);
+      }
     }
     return {
       clusters: groups,

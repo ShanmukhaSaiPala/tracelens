@@ -22,11 +22,14 @@ function redactEvent(event) {
   }
 }
 
-async function readInput(path, redact) {
+async function readInput(path, redact, windowBounds = null) {
   const stream = path && path !== '-' ? createReadStream(path, { encoding: 'utf8' }) : process.stdin.setEncoding('utf8');
   const clusterer = createClusterer();
   const parser = createParser({
     onEvent(event) {
+      if (windowBounds && Number.isFinite(event.timestampMs)) {
+        if (event.timestampMs < windowBounds.startMs || event.timestampMs > windowBounds.endMs) return;
+      }
       if (redact) redactEvent(event);
       clusterer.add(event);
     },
@@ -55,7 +58,12 @@ function parseWindowFlag(spec) {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
     throw new Error('Invalid window bounds: end must be after start');
   }
-  return endMs - startMs;
+  return { startMs, endMs, durationMs: endMs - startMs };
+}
+
+function isStatsIncomplete(stats) {
+  if (!stats) return false;
+  return Boolean((stats.droppedEvents ?? 0) > 0 || (stats.droppedClusters ?? 0) > 0 || (stats.truncations ?? 0) > 0);
 }
 
 function meetsFailLevel(item, minRank) {
@@ -119,6 +127,8 @@ async function main() {
     let redact = true;
     let fail = false;
     let failLevel = 'ERROR';
+    let baselineWindow = null;
+    let incidentWindow = null;
     let baselineDurationMs = null;
     let incidentDurationMs = null;
 
@@ -129,8 +139,8 @@ async function main() {
       else if (arg === '--fail-on-spike') fail = true;
       else if (arg === '--fail-on-level') failLevel = normalizeLevel(args[++i]);
       else if (arg === '--out') format = args[++i];
-      else if (arg === '--baseline-window') baselineDurationMs = parseWindowFlag(args[++i]);
-      else if (arg === '--incident-window') incidentDurationMs = parseWindowFlag(args[++i]);
+      else if (arg === '--baseline-window') { baselineWindow = parseWindowFlag(args[++i]); baselineDurationMs = baselineWindow.durationMs; }
+      else if (arg === '--incident-window') { incidentWindow = parseWindowFlag(args[++i]); incidentDurationMs = incidentWindow.durationMs; }
       else if (arg === '--baseline-duration-ms') baselineDurationMs = Number(args[++i]);
       else if (arg === '--incident-duration-ms') incidentDurationMs = Number(args[++i]);
       else if (arg === '-' || !arg.startsWith('-')) paths.push(arg);
@@ -143,33 +153,46 @@ async function main() {
     if (!['md', 'json', 'text'].includes(format)) throw new Error('Output must be md, json, or text');
     if (!(failLevel in SEVERITY_RANK)) throw new Error(`Invalid fail level: ${failLevel}`);
 
-    const baseline = await readInput(paths[0], redact);
-    const incident = await readInput(paths[1], redact);
+    const baseline = await readInput(paths[0], redact, baselineWindow);
+    const incident = await readInput(paths[1], redact, incidentWindow);
+
+    const baselineStats = {
+      totalParsedEvents: baseline.totalParsedEvents,
+      droppedEvents: baseline.droppedEvents,
+      droppedClusters: baseline.droppedClusters,
+      truncations: baseline.truncations,
+      timestampStats: baseline.timestampStats,
+    };
+    const incidentStats = {
+      totalParsedEvents: incident.totalParsedEvents,
+      droppedEvents: incident.droppedEvents,
+      droppedClusters: incident.droppedClusters,
+      truncations: incident.truncations,
+      timestampStats: incident.timestampStats,
+    };
 
     const diffResult = diffIncidents(baseline.clusters, incident.clusters, {
       baselineDurationMs,
       incidentDurationMs,
       baselineMinPositiveDeltaMs: baseline.minPositiveDeltaMs,
       incidentMinPositiveDeltaMs: incident.minPositiveDeltaMs,
-      baselineStats: {
-        totalParsedEvents: baseline.totalParsedEvents,
-        droppedEvents: baseline.droppedEvents,
-        droppedClusters: baseline.droppedClusters,
-        truncations: baseline.truncations,
-        timestampStats: baseline.timestampStats,
-      },
-      incidentStats: {
-        totalParsedEvents: incident.totalParsedEvents,
-        droppedEvents: incident.droppedEvents,
-        droppedClusters: incident.droppedClusters,
-        truncations: incident.truncations,
-        timestampStats: incident.timestampStats,
-      },
+      baselineStats,
+      incidentStats,
     });
 
     const incidentCorrelation = correlateIncident(incident.clusters, { timestampStats: incident.timestampStats });
+    const baseUntimestampedCounts = new Map(
+      baseline.clusters.map(c => [`${c.service ?? 'unknown'}::${c.level ?? 'INFO'}::${c.template}`, c.count ?? 0])
+    );
+    const regressedUntimestamped = incidentCorrelation.untimestampedAnomalies.filter(u => {
+      const prev = baseUntimestampedCounts.get(`${u.service ?? 'unknown'}::${u.level ?? 'INFO'}::${u.template}`) ?? 0;
+      return u.count > prev;
+    });
+    const incomplete = isStatsIncomplete(baselineStats) || isStatsIncomplete(incidentStats);
+
     const fullDiff = {
       ...diffResult,
+      incomplete,
       triggerCandidates: incidentCorrelation.triggerCandidates,
       blastRadius: incidentCorrelation.blastRadius,
       untimestampedAnomalies: incidentCorrelation.untimestampedAnomalies,
@@ -185,8 +208,9 @@ async function main() {
         fullDiff.newTemplates.some(t => meetsFailLevel(t, minRank)) ||
         fullDiff.spikingTemplates.some(t => meetsFailLevel(t, minRank)) ||
         fullDiff.escalations.some(t => meetsFailLevel(t, minRank)) ||
-        fullDiff.untimestampedAnomalies.some(t => meetsFailLevel(t, minRank));
+        (!fullDiff.rateComparable && regressedUntimestamped.some(t => meetsFailLevel(t, minRank)));
       if (hasRegression) process.exitCode = 1;
+      else if (incomplete) process.exitCode = 3;
     }
     return;
   }
@@ -208,20 +232,26 @@ async function main() {
   if (!['md', 'json', 'text'].includes(format)) throw new Error('Output must be md, json, or text');
 
   const data = await readInput(path, redact);
+  const incomplete = isStatsIncomplete(data);
   const report = {
     ...correlateIncident(data.clusters, { timestampStats: data.timestampStats }),
     totalParsedEvents: data.totalParsedEvents,
     droppedClusters: data.droppedClusters,
     droppedEvents: data.droppedEvents,
     truncations: data.truncations,
+    incomplete,
   };
 
   if (format === 'json') console.log(exportJson(report));
   else if (format === 'text') console.log(exportText(report));
   else console.log(exportMarkdown(report));
 
-  if (fail && (report.triggerCandidates.length || report.blastRadius.length || report.untimestampedAnomalies.length)) {
-    process.exitCode = 1;
+  if (fail) {
+    if (report.triggerCandidates.length || report.blastRadius.length || report.untimestampedAnomalies.length) {
+      process.exitCode = 1;
+    } else if (incomplete) {
+      process.exitCode = 3;
+    }
   }
 }
 

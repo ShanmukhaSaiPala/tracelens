@@ -47,3 +47,63 @@ test('serve rejects traversal, unsafe methods, and oversized files', async t => 
   assert.equal(await get('/', 'POST'), 405);
   for (const path of ['/../package.json', '/%2e%2e/package.json', '/%2e%2e%2fpackage.json', '/large.js']) assert.notEqual(await get(path), 200);
 });
+
+test('analyze JSON serializes non-empty per-cluster timestampBuckets', () => {
+  const result = run('analyze', 'test/fixtures/db-cascade.log', '--out', 'json');
+  assert.equal(result.status, 0);
+  const parsed = JSON.parse(result.stdout);
+  const firstBuckets = parsed.clusters[0].timestampBuckets;
+  assert.ok(firstBuckets && typeof firstBuckets === 'object' && Object.keys(firstBuckets).length > 0);
+});
+
+test('diff exits 0 on identical untimestamped error logs under --fail-on-spike', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-same-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const logA = join(dir, 'a.log');
+  const logB = join(dir, 'b.log');
+  const content = 'ERROR repeated build failure\nERROR repeated build failure\n';
+  await writeFile(logA, content);
+  await writeFile(logB, content);
+  const result = run('diff', logA, logB, '--fail-on-spike', '--out', 'json');
+  assert.equal(result.status, 0);
+});
+
+test('diff exits 3 on incomplete input when errors are dropped beyond 100k cap', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-inc-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  await writeFile(baseLog, '2026-01-01T00:00:00Z INFO ok\n');
+  const lines = Array.from({ length: 100000 }, () => '2026-01-01T00:00:00Z INFO ok');
+  lines.push('2026-01-01T00:00:10Z ERROR dropped beyond cap');
+  await writeFile(incLog, lines.join('\n') + '\n');
+  const result = run('diff', baseLog, incLog, '--fail-on-spike', '--out', 'json');
+  assert.equal(result.status, 3);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.incomplete, true);
+  assert.equal(parsed.incidentStats.droppedEvents, 1);
+});
+
+test('diff window flags filter out events outside the specified interval', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-win-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  await writeFile(baseLog, '2026-01-01T00:00:00Z INFO ok\n2026-01-01T00:00:10Z INFO ok\n');
+  await writeFile(incLog, '2026-01-01T00:00:00Z INFO ok\n2026-01-01T00:00:10Z INFO ok\n2026-01-01T00:05:00Z ERROR outside window\n');
+  const result = run(
+    'diff',
+    baseLog,
+    incLog,
+    '--baseline-window',
+    '2026-01-01T00:00:00Z..2026-01-01T00:00:15Z',
+    '--incident-window',
+    '2026-01-01T00:00:00Z..2026-01-01T00:00:15Z',
+    '--fail-on-spike',
+    '--out',
+    'json'
+  );
+  assert.equal(result.status, 0);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.newTemplates.length, 0);
+});
