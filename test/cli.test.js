@@ -107,3 +107,62 @@ test('diff window flags filter out events outside the specified interval', async
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.newTemplates.length, 0);
 });
+
+test('diff exits 0 on identical mixed-status (500 + 503) untimestamped logs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-mixed-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const logA = join(dir, 'a.log');
+  const logB = join(dir, 'b.log');
+  const content = [
+    '{"service":"api","httpStatus":500,"message":"upstream failed"}',
+    '{"service":"api","httpStatus":500,"message":"upstream failed"}',
+    '{"service":"api","httpStatus":500,"message":"upstream failed"}',
+    '{"service":"api","httpStatus":503,"message":"upstream failed"}',
+  ].join('\n') + '\n';
+  await writeFile(logA, content);
+  await writeFile(logB, content);
+  const result = run('diff', logA, logB, '--fail-on-spike', '--out', 'json');
+  assert.equal(result.status, 0);
+});
+
+test('diff window flags do not let 100k out-of-window lines exhaust cap before in-window events', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-wincap-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  await writeFile(baseLog, '2026-01-01T00:05:00Z INFO ok\n');
+  const lines = Array.from({ length: 100000 }, () => '2026-01-01T00:00:00Z INFO early noise');
+  lines.push('2026-01-01T00:05:00Z ERROR in-window failure');
+  lines.push('2026-01-01T00:05:01Z ERROR in-window failure');
+  await writeFile(incLog, lines.join('\n') + '\n');
+  const result = run(
+    'diff',
+    baseLog,
+    incLog,
+    '--baseline-window',
+    '2026-01-01T00:04:50Z..2026-01-01T00:05:10Z',
+    '--incident-window',
+    '2026-01-01T00:04:50Z..2026-01-01T00:05:10Z',
+    '--fail-on-spike',
+    '--out',
+    'json'
+  );
+  assert.equal(result.status, 1);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.incomplete, false);
+  assert.equal(parsed.incidentStats.droppedEvents, 0);
+  assert.equal(parsed.incidentStats.totalParsedEvents, 2);
+});
+
+test('diff Markdown explains untimestamped error count increases when exiting 1', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-md-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  await writeFile(baseLog, 'ERROR build step failed\n');
+  await writeFile(incLog, 'ERROR build step failed\nERROR build step failed\n');
+  const result = run('diff', baseLog, incLog, '--fail-on-spike', '--out', 'md');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /## Untimestamped count increases/);
+  assert.match(result.stdout, /1 -> 2 events/);
+});

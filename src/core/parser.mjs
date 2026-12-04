@@ -36,12 +36,17 @@ export function createParser(options = {}) {
   const maxEvent = options.maxEventLength ?? 65536;
   const maxEvents = options.maxEvents ?? 100000;
   const onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
+  const filter = typeof options.filter === 'function' ? options.filter : null;
 
   let pending = '', oversized = false, current = null, nextId = 1, lineNo = 0, emitted = 0, dropped = 0, truncations = 0;
   const events = [];
 
   function emit() {
     if (!current) return;
+    if (filter && !filter(current)) {
+      current = null;
+      return;
+    }
     if (emitted < maxEvents) {
       emitted++;
       if (onEvent) onEvent(current);

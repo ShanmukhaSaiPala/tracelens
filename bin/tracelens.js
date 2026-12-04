@@ -26,10 +26,10 @@ async function readInput(path, redact, windowBounds = null) {
   const stream = path && path !== '-' ? createReadStream(path, { encoding: 'utf8' }) : process.stdin.setEncoding('utf8');
   const clusterer = createClusterer();
   const parser = createParser({
+    filter: windowBounds
+      ? event => !Number.isFinite(event.timestampMs) || (event.timestampMs >= windowBounds.startMs && event.timestampMs <= windowBounds.endMs)
+      : null,
     onEvent(event) {
-      if (windowBounds && Number.isFinite(event.timestampMs)) {
-        if (event.timestampMs < windowBounds.startMs || event.timestampMs > windowBounds.endMs) return;
-      }
       if (redact) redactEvent(event);
       clusterer.add(event);
     },
@@ -181,13 +181,17 @@ async function main() {
     });
 
     const incidentCorrelation = correlateIncident(incident.clusters, { timestampStats: incident.timestampStats });
-    const baseUntimestampedCounts = new Map(
-      baseline.clusters.map(c => [`${c.service ?? 'unknown'}::${c.level ?? 'INFO'}::${c.template}`, c.count ?? 0])
-    );
-    const regressedUntimestamped = incidentCorrelation.untimestampedAnomalies.filter(u => {
-      const prev = baseUntimestampedCounts.get(`${u.service ?? 'unknown'}::${u.level ?? 'INFO'}::${u.template}`) ?? 0;
-      return u.count > prev;
-    });
+    const baseUntimestampedCounts = new Map();
+    for (const c of baseline.clusters) {
+      const k = `${c.service ?? 'unknown'}::${c.level ?? 'INFO'}::${c.httpStatus ?? 'none'}::${c.template}`;
+      baseUntimestampedCounts.set(k, (baseUntimestampedCounts.get(k) ?? 0) + (c.count ?? 0));
+    }
+    const regressedUntimestamped = incidentCorrelation.untimestampedAnomalies
+      .map(u => {
+        const prev = baseUntimestampedCounts.get(`${u.service ?? 'unknown'}::${u.level ?? 'INFO'}::${u.httpStatus ?? 'none'}::${u.template}`) ?? 0;
+        return { ...u, baselineCount: prev };
+      })
+      .filter(u => u.count > u.baselineCount);
     const incomplete = isStatsIncomplete(baselineStats) || isStatsIncomplete(incidentStats);
 
     const fullDiff = {
@@ -196,6 +200,7 @@ async function main() {
       triggerCandidates: incidentCorrelation.triggerCandidates,
       blastRadius: incidentCorrelation.blastRadius,
       untimestampedAnomalies: incidentCorrelation.untimestampedAnomalies,
+      untimestampedRegressions: !diffResult.rateComparable ? regressedUntimestamped : [],
     };
 
     if (format === 'json') console.log(exportJson(fullDiff));

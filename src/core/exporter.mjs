@@ -111,6 +111,14 @@ export function exportDiff(diff) {
   }
   if (!diff?.spikingTemplates?.length) lines.push('- None');
 
+  if (diff?.untimestampedRegressions?.length) {
+    lines.push('', '## Untimestamped count increases');
+    for (const item of diff.untimestampedRegressions) {
+      lines.push(`- ${formatMeta(item)} ${escapeCell(item.template)}: ${item.baselineCount} -> ${item.count} events`);
+      appendSampleQuotes(lines, item.samples);
+    }
+  }
+
   if (hasCompletenessIssues(diff?.baselineStats) || hasCompletenessIssues(diff?.incidentStats)) {
     lines.push('', '## Completeness & Data Quality');
     if (diff?.baselineStats) lines.push(formatStatsLine('Baseline', diff.baselineStats));
