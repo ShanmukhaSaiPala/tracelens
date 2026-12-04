@@ -349,9 +349,16 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
       const httpStatus = c.httpStatus ?? null;
       const statusClass = getHttpStatusClass(httpStatus);
       const key = `${service}::${level}::${statusClass}::${c.template}`;
+      const tsInfo = getClusterTimestamps(c);
+      let hasFiniteTs = false;
+      for (const _ of tsInfo.isBucketed ? tsInfo.buckets : tsInfo.timestamps) { hasFiniteTs = true; break; }
+      const untimestamped = Number.isFinite(c.untimestampedCount)
+        ? c.untimestampedCount
+        : (!hasFiniteTs ? (c.count ?? 0) : 0);
       const existing = map.get(key);
       if (existing) {
         existing.count += c.count ?? 0;
+        existing.untimestampedCount += untimestamped;
       } else {
         map.set(key, {
           template: c.template,
@@ -360,6 +367,7 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
           httpStatus,
           statusClass,
           count: c.count ?? 0,
+          untimestampedCount: untimestamped,
           samples: c.rawSamples || (c.sample ? [{ lineNumber: null, raw: c.sample }] : []),
         });
       }
@@ -378,6 +386,7 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
   const newTemplates = [];
   const spikingTemplates = [];
   const escalations = [];
+  const untimestampedRegressions = [];
 
   for (const [key, inc] of incAgg.map) {
     const old = baseAgg.map.get(key);
@@ -432,6 +441,16 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
           samples: inc.samples,
         });
       }
+    } else if (isFailureCluster(inc) && inc.untimestampedCount > old.untimestampedCount) {
+      untimestampedRegressions.push({
+        template: inc.template,
+        service: inc.service,
+        level: inc.level,
+        httpStatus: inc.httpStatus,
+        baselineCount: old.untimestampedCount,
+        count: inc.untimestampedCount,
+        samples: inc.samples,
+      });
     }
   }
 
@@ -439,6 +458,7 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
     newTemplates,
     spikingTemplates,
     escalations,
+    untimestampedRegressions,
     baselineDurationMs,
     incidentDurationMs,
     durationSource,

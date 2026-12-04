@@ -47,6 +47,8 @@ export function createParser(options = {}) {
       current = null;
       return;
     }
+    if (current._truncations) truncations += current._truncations;
+    delete current._truncations;
     if (emitted < maxEvents) {
       emitted++;
       if (onEvent) onEvent(current);
@@ -57,19 +59,21 @@ export function createParser(options = {}) {
     current = null;
   }
 
-  function processLine(raw, physicalLineNumber) {
+  function processLine(raw, physicalLineNumber, wasTruncated = false) {
     if (!raw.trim()) return;
+    let lineTruncs = wasTruncated ? 1 : 0;
     if (raw.length > maxLine) {
       raw = raw.slice(0, maxLine);
-      truncations++;
+      lineTruncs++;
     }
     if (current && (/^\s/.test(raw) || /^(?:Caused by:|Traceback |[\w.$]+(?:Exception|Error):)/.test(raw))) {
       if (current.raw.length + raw.length + 1 <= maxEvent) {
         if (current.stackLines === EMPTY_STACK) current.stackLines = [raw];
         else current.stackLines.push(raw);
         current.raw += '\n' + raw;
+        current._truncations += lineTruncs;
       } else {
-        truncations++;
+        current._truncations++;
       }
       return;
     }
@@ -178,6 +182,7 @@ export function createParser(options = {}) {
       message,
       stackLines: EMPTY_STACK,
       raw,
+      _truncations: lineTruncs,
     };
   }
 
@@ -193,18 +198,16 @@ export function createParser(options = {}) {
         if (available > 0) pending += input.slice(start, Math.min(stop, start + available));
         if (end === -1) break;
         lineNo++;
-        if (oversized) truncations++;
-        processLine(pending.replace(/\r$/, ''), lineNo);
+        processLine(pending.replace(/\r$/, ''), lineNo, oversized);
         pending = '';
         oversized = false;
         start = end + 1;
       }
     },
     finish() {
-      if (oversized) truncations++;
       if (pending) {
         lineNo++;
-        processLine(pending.replace(/\r$/, ''), lineNo);
+        processLine(pending.replace(/\r$/, ''), lineNo, oversized);
       }
       pending = '';
       oversized = false;

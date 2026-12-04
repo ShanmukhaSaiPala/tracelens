@@ -181,17 +181,6 @@ async function main() {
     });
 
     const incidentCorrelation = correlateIncident(incident.clusters, { timestampStats: incident.timestampStats });
-    const baseUntimestampedCounts = new Map();
-    for (const c of baseline.clusters) {
-      const k = `${c.service ?? 'unknown'}::${c.level ?? 'INFO'}::${c.httpStatus ?? 'none'}::${c.template}`;
-      baseUntimestampedCounts.set(k, (baseUntimestampedCounts.get(k) ?? 0) + (c.count ?? 0));
-    }
-    const regressedUntimestamped = incidentCorrelation.untimestampedAnomalies
-      .map(u => {
-        const prev = baseUntimestampedCounts.get(`${u.service ?? 'unknown'}::${u.level ?? 'INFO'}::${u.httpStatus ?? 'none'}::${u.template}`) ?? 0;
-        return { ...u, baselineCount: prev };
-      })
-      .filter(u => u.count > u.baselineCount);
     const incomplete = isStatsIncomplete(baselineStats) || isStatsIncomplete(incidentStats);
 
     const fullDiff = {
@@ -200,7 +189,6 @@ async function main() {
       triggerCandidates: incidentCorrelation.triggerCandidates,
       blastRadius: incidentCorrelation.blastRadius,
       untimestampedAnomalies: incidentCorrelation.untimestampedAnomalies,
-      untimestampedRegressions: !diffResult.rateComparable ? regressedUntimestamped : [],
     };
 
     if (format === 'json') console.log(exportJson(fullDiff));
@@ -213,7 +201,7 @@ async function main() {
         fullDiff.newTemplates.some(t => meetsFailLevel(t, minRank)) ||
         fullDiff.spikingTemplates.some(t => meetsFailLevel(t, minRank)) ||
         fullDiff.escalations.some(t => meetsFailLevel(t, minRank)) ||
-        (!fullDiff.rateComparable && regressedUntimestamped.some(t => meetsFailLevel(t, minRank)));
+        fullDiff.untimestampedRegressions.some(t => meetsFailLevel(t, minRank));
       if (hasRegression) process.exitCode = 1;
       else if (incomplete) process.exitCode = 3;
     }

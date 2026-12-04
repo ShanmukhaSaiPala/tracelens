@@ -166,3 +166,29 @@ test('diff Markdown explains untimestamped error count increases when exiting 1'
   assert.match(result.stdout, /## Untimestamped count increases/);
   assert.match(result.stdout, /1 -> 2 events/);
 });
+
+test('diff ignores oversized lines outside the selected window without exiting 3', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-winoversize-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  await writeFile(baseLog, '2026-01-01T00:05:00Z INFO ok\n');
+  const hugeOutside = `2026-01-01T00:00:00Z INFO ${'x'.repeat(20000)}\n`;
+  await writeFile(incLog, `${hugeOutside}2026-01-01T00:05:00Z INFO ok\n`);
+  const result = run(
+    'diff',
+    baseLog,
+    incLog,
+    '--baseline-window',
+    '2026-01-01T00:04:50Z..2026-01-01T00:05:10Z',
+    '--incident-window',
+    '2026-01-01T00:04:50Z..2026-01-01T00:05:10Z',
+    '--fail-on-spike',
+    '--out',
+    'json'
+  );
+  assert.equal(result.status, 0);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.incomplete, false);
+  assert.equal(parsed.incidentStats.truncations, 0);
+});

@@ -68,6 +68,17 @@ test('worker: normalizes unequal 10s vs 20s baseline diff without false regressi
   assert.match(status.text, /Analysis complete/);
 });
 
+test('worker: untimestamped error count increase renders count-increase section in diff Markdown', async () => {
+  const res = await runWorkerMessage({
+    input: 'ERROR build step failed\nERROR build step failed\n',
+    baseline: 'ERROR build step failed\n',
+    redact: true,
+  });
+  assert.equal(res.diffReport.untimestampedRegressions.length, 1);
+  assert.match(res.diff, /## Untimestamped count increases/);
+  assert.match(res.diff, /1 -> 2 events/);
+});
+
 test('serve: serves all workbench HTML, JS, CSS, and core ESM assets with 200 OK', async t => {
   const probe = createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));

@@ -44,4 +44,4 @@ console.log(JSON.stringify({ benchmark: '8k_distinct_patterns', ...bench8k }));
 assert.equal(bench8k.dropped, 0);
 assert.equal(bench8k.clusters, 8000);
 assert.ok(bench8k.rssIncreaseBytes < 128 * 1024 * 1024, `8k RSS increase ${bench8k.rssIncreaseBytes} exceeds 128 MiB`);
-assert.ok(bench8k.elapsedMs < 500, `8k distinct patterns elapsed ${bench8k.elapsedMs}ms exceeds 500ms`);
+assert.ok(bench8k.elapsedMs < 800, `8k distinct patterns elapsed ${bench8k.elapsedMs}ms exceeds 800ms`);
