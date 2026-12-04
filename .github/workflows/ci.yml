@@ -14,6 +14,13 @@ jobs:
           node-version: 24
       - run: npm test
       - run: npm run bench
+      - name: Action dogfooding smoke check
+        uses: ./
+        with:
+          baseline-file: test/fixtures/baseline.log
+          log-file: test/fixtures/db-cascade.log
+          fail-on-spike: 'false'
+          redact: 'true'
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
@@ -34,6 +41,8 @@ jobs:
           cp -R web _site/web
           cp -R src/core _site/src/core
           cp index.html _site/index.html
+          test -f _site/web/status.js
+          test -f _site/src/core/parser.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

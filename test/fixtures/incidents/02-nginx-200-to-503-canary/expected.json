@@ -1,0 +1,5 @@
+{
+  "expectedRegression": true,
+  "expectedTriggerLevel": "ERROR",
+  "expectedHttpStatus": 503
+}

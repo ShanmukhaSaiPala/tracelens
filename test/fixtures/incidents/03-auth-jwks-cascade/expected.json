@@ -1,0 +1,5 @@
+{
+  "expectedRegression": true,
+  "expectedTriggerService": "auth",
+  "expectedTriggerMatch": "JWKS fetch failed"
+}

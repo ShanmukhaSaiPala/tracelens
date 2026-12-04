@@ -1,9 +1,29 @@
 name: TraceLens incident report
-description: Analyze a CI log and append a redacted Markdown report to the step summary.
+description: Analyze a CI log (or diff against a baseline log) and append a redacted Markdown report to the step summary.
 inputs:
   log-file:
     description: Path to a log file in the calling workspace
     required: true
+  baseline-file:
+    description: Optional path to a baseline passing CI log for diff comparison
+    required: false
+    default: ''
+  fail-on-spike:
+    description: Exit non-zero when actionable spikes, regressions, or untimestamped errors are detected
+    required: false
+    default: 'false'
+  redact:
+    description: Best-effort redaction of tokens and emails before writing summary
+    required: false
+    default: 'true'
+  baseline-window:
+    description: Optional explicit baseline window (<startISO..endISO>)
+    required: false
+    default: ''
+  incident-window:
+    description: Optional explicit incident window (<startISO..endISO>)
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -11,6 +31,27 @@ runs:
       shell: bash
       env:
         TRACELENS_LOG: ${{ inputs.log-file }}
+        TRACELENS_BASELINE: ${{ inputs.baseline-file }}
+        TRACELENS_FAIL: ${{ inputs.fail-on-spike }}
+        TRACELENS_REDACT: ${{ inputs.redact }}
+        TRACELENS_BASE_WIN: ${{ inputs.baseline-window }}
+        TRACELENS_INC_WIN: ${{ inputs.incident-window }}
         TRACELENS_ACTION_PATH: ${{ github.action_path }}
       run: |
-        node "$TRACELENS_ACTION_PATH/bin/tracelens.js" analyze "$TRACELENS_LOG" --redact --out md >> "$GITHUB_STEP_SUMMARY"
+        ARGS=()
+        if [ -n "$TRACELENS_BASELINE" ]; then
+          ARGS+=(diff "$TRACELENS_BASELINE" "$TRACELENS_LOG")
+          if [ "$TRACELENS_REDACT" = "false" ]; then ARGS+=(--no-redact); else ARGS+=(--redact); fi
+          if [ -n "$TRACELENS_BASE_WIN" ]; then ARGS+=(--baseline-window "$TRACELENS_BASE_WIN"); fi
+          if [ -n "$TRACELENS_INC_WIN" ]; then ARGS+=(--incident-window "$TRACELENS_INC_WIN"); fi
+        else
+          ARGS+=(analyze "$TRACELENS_LOG")
+          if [ "$TRACELENS_REDACT" != "false" ]; then ARGS+=(--redact); fi
+        fi
+        ARGS+=(--out md)
+        if [ "$TRACELENS_FAIL" = "true" ]; then ARGS+=(--fail-on-spike); fi
+
+        STATUS=0
+        REPORT=$(node "$TRACELENS_ACTION_PATH/bin/tracelens.js" "${ARGS[@]}") || STATUS=$?
+        printf '%s\n' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+        exit "$STATUS"

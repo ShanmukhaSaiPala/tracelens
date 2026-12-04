@@ -1,0 +1,5 @@
+{
+  "expectedRegression": true,
+  "expectedTriggerService": "db",
+  "expectedTriggerMatch": "db connection refused"
+}

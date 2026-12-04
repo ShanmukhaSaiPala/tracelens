@@ -1,0 +1,4 @@
+{
+  "expectedRegression": true,
+  "expectDroppedEvents": 2
+}

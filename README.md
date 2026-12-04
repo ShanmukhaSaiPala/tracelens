@@ -73,6 +73,7 @@ TraceLens combines a local browser workbench, CLI, template grouping, and spike 
 ## Build with Codex Lifecycle Docs
 
 - [AGENTS.md](AGENTS.md) — Module map, zero-dependency rules, and engineering constraints
+- [LICENSE](LICENSE) — MIT License
 - [Requirements (Stage 1: Understand)](docs/REQUIREMENTS.md)
 - [Architecture (Stage 2: Plan)](docs/ARCHITECTURE.md)
 - [Codex Evidence Pack (Stages 1–8)](docs/CODEX_EVIDENCE_PACK.md)

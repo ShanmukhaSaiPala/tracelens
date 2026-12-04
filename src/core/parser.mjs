@@ -1,3 +1,28 @@
+const EMPTY_STACK = Object.freeze([]);
+
+const SEVERITY_MAP = {
+  TRACE: 'TRACE',
+  DEBUG: 'DEBUG',
+  INFO: 'INFO',
+  WARN: 'WARN',
+  WARNING: 'WARN',
+  ERROR: 'ERROR',
+  ERR: 'ERROR',
+  FATAL: 'FATAL',
+  CRIT: 'FATAL',
+  CRITICAL: 'FATAL',
+  ALERT: 'FATAL',
+  EMERG: 'FATAL',
+  PANIC: 'FATAL',
+};
+
+const CI_FAILURE_RE = /^\s*(?:E\s+(?:AssertionError|Error)\b|not ok \d+|--- FAIL:|FAIL\b|FAILED\b|ERROR:|npm ERR!|AssertionError:|SyntaxError:|TypeError:|ReferenceError:|panic:)/;
+
+export function normalizeLevel(rawLevel) {
+  const key = String(rawLevel ?? '').trim().toUpperCase();
+  return SEVERITY_MAP[key] ?? (key || 'INFO');
+}
+
 export function detectFormat(line) {
   const s = String(line ?? '').trim();
   if (s.startsWith('{') && s.endsWith('}')) return 'ndjson';
@@ -10,52 +35,147 @@ export function createParser(options = {}) {
   const maxLine = options.maxLineLength ?? 16384;
   const maxEvent = options.maxEventLength ?? 65536;
   const maxEvents = options.maxEvents ?? 100000;
-  let pending = '', oversized = false, current = null, nextId = 1, dropped = 0, truncations = 0;
+  const onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
+
+  let pending = '', oversized = false, current = null, nextId = 1, lineNo = 0, emitted = 0, dropped = 0, truncations = 0;
   const events = [];
+
   function emit() {
     if (!current) return;
-    if (events.length < maxEvents) events.push(current); else dropped++;
+    if (emitted < maxEvents) {
+      emitted++;
+      if (onEvent) onEvent(current);
+      else events.push(current);
+    } else {
+      dropped++;
+    }
     current = null;
   }
-  function line(raw) {
+
+  function processLine(raw, physicalLineNumber) {
     if (!raw.trim()) return;
-    if (raw.length > maxLine) { raw = raw.slice(0, maxLine); truncations++; }
+    if (raw.length > maxLine) {
+      raw = raw.slice(0, maxLine);
+      truncations++;
+    }
     if (current && (/^\s/.test(raw) || /^(?:Caused by:|Traceback |[\w.$]+(?:Exception|Error):)/.test(raw))) {
       if (current.raw.length + raw.length + 1 <= maxEvent) {
-        current.stackLines.push(raw); current.raw += '\n' + raw;
-      } else truncations++;
+        if (current.stackLines === EMPTY_STACK) current.stackLines = [raw];
+        else current.stackLines.push(raw);
+        current.raw += '\n' + raw;
+      } else {
+        truncations++;
+      }
       return;
     }
+
     emit();
-    let format = detectFormat(raw), message = raw, timestamp = null, level = 'INFO', service = 'unknown', timestampStatus = 'missing';
+
+    let format = detectFormat(raw);
+    let message = raw;
+    let timestamp = null;
+    let level = 'INFO';
+    let service = 'unknown';
+    let httpStatus = null;
+    let timestampStatus = 'missing';
+    let skipGenericSeverity = false;
+
     if (format === 'ndjson') {
       try {
         const obj = JSON.parse(raw);
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('not an object');
         message = String(obj.message ?? obj.msg ?? raw);
-        level = String(obj.level ?? obj.severity ?? level).toUpperCase();
-        service = String(obj.service ?? obj.host ?? service);
+        const rawStatus = obj.httpStatus ?? obj.statusCode ?? obj.status ?? obj.http_status;
+        if (rawStatus !== undefined && rawStatus !== null && rawStatus !== '') {
+          const parsedStatus = Number(rawStatus);
+          if (Number.isInteger(parsedStatus) && parsedStatus >= 100 && parsedStatus <= 599) {
+            httpStatus = parsedStatus;
+          }
+        }
+        const explicitLevel = obj.level ?? obj.severity;
+        if (explicitLevel != null && String(explicitLevel).trim() !== '') {
+          level = normalizeLevel(explicitLevel);
+        } else if (httpStatus !== null) {
+          if (httpStatus >= 500) level = 'ERROR';
+          else if (httpStatus >= 400) level = 'WARN';
+        }
+        service = String(obj.service ?? obj.app ?? obj.component ?? obj.host ?? service);
         timestamp = obj.timestamp ?? obj.time ?? obj['@timestamp'] ?? null;
-      } catch { format = 'generic'; }
+      } catch {
+        format = 'generic';
+      }
     } else if (format === 'nginx') {
-      const match = raw.match(/\[(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}:\d{2}:\d{2}) ([+-]\d{4})\]/);
-      if (match) timestamp = `${match[2]} ${match[1]} ${match[3]} ${match[4]} GMT${match[5]}`;
+      service = 'nginx';
+      const tsMatch = raw.match(/\[(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}:\d{2}:\d{2}) ([+-]\d{4})\]/);
+      if (tsMatch) timestamp = `${tsMatch[2]} ${tsMatch[1]} ${tsMatch[3]} ${tsMatch[4]} GMT${tsMatch[5]}`;
+      const statusMatch = raw.match(/"(?:[A-Z]+ [^"]* HTTP\/[\d.]+|-)" (\d{3}) (\d+|-)/);
+      if (statusMatch) {
+        httpStatus = Number(statusMatch[1]);
+        if (httpStatus >= 500) level = 'ERROR';
+        else if (httpStatus >= 400) level = 'WARN';
+        skipGenericSeverity = true;
+      }
     } else if (format === 'syslog') {
       timestampStatus = 'ambiguous';
-      const match = raw.match(/^(?:<\d{1,3}>)?[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} (\S+) (.*)$/);
-      if (match) { service = match[1]; message = match[2]; }
+      const procMatch = raw.match(/^(?:<\d{1,3}>)?[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} (\S+) ([\w./-]+)(?:\[\d+\])?:\s*(.*)$/);
+      if (procMatch) {
+        service = procMatch[2];
+        message = procMatch[3];
+      } else {
+        const hostMatch = raw.match(/^(?:<\d{1,3}>)?[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2} (\S+) (.*)$/);
+        if (hostMatch) {
+          service = hostMatch[1];
+          message = hostMatch[2];
+        }
+      }
     } else {
-      const match = raw.match(/^(\d{4}-\d{2}-\d{2}[T ][^ ]+)\s+(.*)$/);
-      if (match) { timestamp = match[1]; message = match[2]; }
+      const tsMatch = raw.match(/^(\d{4}-\d{2}-\d{2}[T ][^ ]+)\s+(.*)$/);
+      if (tsMatch) {
+        timestamp = tsMatch[1];
+        message = tsMatch[2];
+      }
+      const svcMatch = message.match(/^\[([a-zA-Z0-9._-]+)\]\s+(.*)$/);
+      if (svcMatch && !SEVERITY_MAP[svcMatch[1].toUpperCase()]) {
+        service = svcMatch[1];
+        message = svcMatch[2];
+      }
     }
+
     if (timestamp != null) {
       const parsed = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp);
-      if (Number.isFinite(parsed)) { timestamp = parsed; timestampStatus = 'valid'; } else { timestamp = null; timestampStatus = 'invalid'; }
+      if (Number.isFinite(parsed)) {
+        timestamp = parsed;
+        timestampStatus = 'valid';
+      } else {
+        timestamp = null;
+        timestampStatus = 'invalid';
+      }
     }
-    const severity = message.match(/\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\b/i);
-    if (severity && format !== 'ndjson') level = severity[1].toUpperCase();
-    current = { id: nextId++, timestampMs: timestamp, timestampStatus, level, service, format, message, stackLines: [], raw };
+
+    if (format !== 'ndjson' && !skipGenericSeverity) {
+      const severity = message.match(/\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|ERR|FATAL|CRIT|CRITICAL|ALERT|EMERG|PANIC)\b/i);
+      if (severity) {
+        level = normalizeLevel(severity[1]);
+      } else if (CI_FAILURE_RE.test(message)) {
+        level = 'ERROR';
+      }
+    }
+
+    current = {
+      id: nextId++,
+      lineNumber: physicalLineNumber,
+      timestampMs: timestamp,
+      timestampStatus,
+      level,
+      service,
+      httpStatus,
+      format,
+      message,
+      stackLines: EMPTY_STACK,
+      raw,
+    };
   }
+
   return {
     write(chunk) {
       const input = String(chunk);
@@ -67,12 +187,25 @@ export function createParser(options = {}) {
         if (stop - start > available) oversized = true;
         if (available > 0) pending += input.slice(start, Math.min(stop, start + available));
         if (end === -1) break;
+        lineNo++;
         if (oversized) truncations++;
-        line(pending.replace(/\r$/, '')); pending = ''; oversized = false;
+        processLine(pending.replace(/\r$/, ''), lineNo);
+        pending = '';
+        oversized = false;
         start = end + 1;
       }
     },
-    finish() { if (oversized) truncations++; if (pending) line(pending.replace(/\r$/, '')); pending = ''; oversized = false; emit(); return { events, dropped, truncations }; }
+    finish() {
+      if (oversized) truncations++;
+      if (pending) {
+        lineNo++;
+        processLine(pending.replace(/\r$/, ''), lineNo);
+      }
+      pending = '';
+      oversized = false;
+      emit();
+      return { events, emitted, dropped, truncations };
+    },
   };
 }
 
