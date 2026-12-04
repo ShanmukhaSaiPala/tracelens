@@ -79,6 +79,20 @@ test('worker: untimestamped error count increase renders count-increase section 
   assert.match(res.diff, /1 -> 2 events/);
 });
 
+test('worker: mixed heartbeat log untimestamped error increase renders 2 -> 3 events in diff Markdown', async () => {
+  const heartbeats = '2026-01-01T00:00:00Z INFO heartbeat\n2026-01-01T00:00:01Z INFO heartbeat\n';
+  const base = `${heartbeats}ERROR build step failed\nERROR build step failed\n`;
+  const inc = `${base}ERROR build step failed\n`;
+  const res = await runWorkerMessage({ input: inc, baseline: base, redact: true });
+  assert.equal(res.diffReport.rateComparable, true);
+  assert.equal(res.diffReport.spikingTemplates.length, 0);
+  assert.equal(res.diffReport.untimestampedRegressions.length, 1);
+  assert.equal(res.diffReport.untimestampedRegressions[0].baselineCount, 2);
+  assert.equal(res.diffReport.untimestampedRegressions[0].count, 3);
+  assert.match(res.diff, /## Untimestamped count increases/);
+  assert.match(res.diff, /2 -> 3 events/);
+});
+
 test('serve: serves all workbench HTML, JS, CSS, and core ESM assets with 200 OK', async t => {
   const probe = createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));

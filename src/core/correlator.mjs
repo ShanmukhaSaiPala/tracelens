@@ -441,7 +441,8 @@ export function diffIncidents(baselineClusters, incidentClusters, options = {}) 
           samples: inc.samples,
         });
       }
-    } else if (isFailureCluster(inc) && inc.untimestampedCount > old.untimestampedCount) {
+    }
+    if (isFailureCluster(inc) && inc.untimestampedCount > old.untimestampedCount) {
       untimestampedRegressions.push({
         template: inc.template,
         service: inc.service,

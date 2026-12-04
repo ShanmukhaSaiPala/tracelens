@@ -75,3 +75,52 @@ test('uses all previous buckets for a later rate spike', () => {
   assert.equal(result.triggerCandidates[0].timestampMs, 3000);
   assert.equal(result.triggerCandidates[0].baselineMean, 1);
 });
+
+test('detects untimestamped error regression in mixed logs with inferred and explicit durations', () => {
+  const heartbeats = '2026-01-01T00:00:00Z INFO heartbeat\n2026-01-01T00:00:01Z INFO heartbeat\n';
+  const baseLines = `${heartbeats}ERROR build step failed\nERROR build step failed\n`;
+  const incLines = `${heartbeats}ERROR build step failed\nERROR build step failed\nERROR build step failed\n`;
+  const b = clusterEvents(parseLogs(baseLines));
+  const inc = clusterEvents(parseLogs(incLines));
+
+  const inferred = diffIncidents(b.clusters, inc.clusters, {
+    baselineMinPositiveDeltaMs: b.minPositiveDeltaMs,
+    incidentMinPositiveDeltaMs: inc.minPositiveDeltaMs,
+  });
+  assert.equal(inferred.rateComparable, true);
+  assert.equal(inferred.spikingTemplates.length, 0);
+  assert.equal(inferred.untimestampedRegressions.length, 1);
+  assert.equal(inferred.untimestampedRegressions[0].baselineCount, 2);
+  assert.equal(inferred.untimestampedRegressions[0].count, 3);
+
+  const explicit = diffIncidents(b.clusters, inc.clusters, {
+    baselineDurationMs: 1000,
+    incidentDurationMs: 1000,
+  });
+  assert.equal(explicit.rateComparable, true);
+  assert.equal(explicit.spikingTemplates.length, 0);
+  assert.equal(explicit.untimestampedRegressions.length, 1);
+  assert.equal(explicit.untimestampedRegressions[0].baselineCount, 2);
+  assert.equal(explicit.untimestampedRegressions[0].count, 3);
+});
+
+test('mixed-log controls: identical logs and timestamped-only additions do not emit untimestampedRegressions', () => {
+  const heartbeats = '2026-01-01T00:00:00Z INFO heartbeat\n2026-01-01T00:00:01Z INFO heartbeat\n';
+  const baseLines = `${heartbeats}ERROR build step failed\nERROR build step failed\n`;
+  const b = clusterEvents(parseLogs(baseLines));
+
+  const identical = diffIncidents(b.clusters, b.clusters, {
+    baselineMinPositiveDeltaMs: b.minPositiveDeltaMs,
+    incidentMinPositiveDeltaMs: b.minPositiveDeltaMs,
+  });
+  assert.equal(identical.rateComparable, true);
+  assert.equal(identical.spikingTemplates.length, 0);
+  assert.equal(identical.untimestampedRegressions.length, 0);
+
+  const tsOnlyInc = clusterEvents(parseLogs(`${baseLines}2026-01-01T00:00:02Z ERROR build step failed\n`));
+  const tsOnlyDiff = diffIncidents(b.clusters, tsOnlyInc.clusters, {
+    baselineMinPositiveDeltaMs: b.minPositiveDeltaMs,
+    incidentMinPositiveDeltaMs: tsOnlyInc.minPositiveDeltaMs,
+  });
+  assert.equal(tsOnlyDiff.untimestampedRegressions.length, 0);
+});

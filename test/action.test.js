@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -83,4 +83,28 @@ test('action script runs single-file analyze and baseline diff and writes GITHUB
   const diffMd = readFileSync(summaryDiff, 'utf8');
   assert.match(diffMd, /# TraceLens Incident Diff/);
   assert.match(diffMd, /## New templates/);
+
+  const baseMixed = join(dir, 'base-mixed.log');
+  const incMixed = join(dir, 'inc-mixed.log');
+  const summaryMixed = join(dir, 'summary-mixed.md');
+  const heartbeats = '2026-01-01T00:00:00Z INFO heartbeat\n2026-01-01T00:00:01Z INFO heartbeat\n';
+  const baseMixedContent = `${heartbeats}ERROR build step failed\nERROR build step failed\n`;
+  writeFileSync(baseMixed, baseMixedContent);
+  writeFileSync(incMixed, `${baseMixedContent}ERROR build step failed\n`);
+  const mixedRes = spawnSync('bash', ['-c', ACTION_SCRIPT], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      TRACELENS_ACTION_PATH: resolve('.'),
+      TRACELENS_LOG: incMixed,
+      TRACELENS_BASELINE: baseMixed,
+      TRACELENS_FAIL: 'true',
+      TRACELENS_REDACT: 'true',
+      GITHUB_STEP_SUMMARY: summaryMixed,
+    },
+  });
+  assert.equal(mixedRes.status, 1);
+  const mixedMd = readFileSync(summaryMixed, 'utf8');
+  assert.match(mixedMd, /## Untimestamped count increases/);
+  assert.match(mixedMd, /2 -> 3 events/);
 });

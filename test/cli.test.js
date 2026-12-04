@@ -192,3 +192,31 @@ test('diff ignores oversized lines outside the selected window without exiting 3
   assert.equal(parsed.incomplete, false);
   assert.equal(parsed.incidentStats.truncations, 0);
 });
+
+test('diff fails on untimestamped error regression in mixed heartbeat logs and passes on controls', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tracelens-diff-mixed-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseLog = join(dir, 'base.log');
+  const incLog = join(dir, 'inc.log');
+  const tsOnlyLog = join(dir, 'ts-only.log');
+  const heartbeats = '2026-01-01T00:00:00Z INFO heartbeat\n2026-01-01T00:00:01Z INFO heartbeat\n';
+  const baseContent = `${heartbeats}ERROR build step failed\nERROR build step failed\n`;
+  await writeFile(baseLog, baseContent);
+  await writeFile(incLog, `${baseContent}ERROR build step failed\n`);
+  await writeFile(tsOnlyLog, `${baseContent}2026-01-01T00:00:02Z ERROR build step failed\n`);
+
+  const failRes = run('diff', baseLog, incLog, '--fail-on-spike', '--out', 'md');
+  assert.equal(failRes.status, 1);
+  assert.match(failRes.stdout, /## Untimestamped count increases/);
+  assert.match(failRes.stdout, /2 -> 3 events/);
+
+  const identicalRes = run('diff', baseLog, baseLog, '--fail-on-spike', '--out', 'json');
+  assert.equal(identicalRes.status, 0);
+  const identicalJson = JSON.parse(identicalRes.stdout);
+  assert.equal(identicalJson.untimestampedRegressions.length, 0);
+
+  const tsOnlyRes = run('diff', baseLog, tsOnlyLog, '--fail-on-spike', '--out', 'json');
+  assert.equal(tsOnlyRes.status, 0);
+  const tsOnlyJson = JSON.parse(tsOnlyRes.stdout);
+  assert.equal(tsOnlyJson.untimestampedRegressions.length, 0);
+});
